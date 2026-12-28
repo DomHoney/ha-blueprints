@@ -25,8 +25,8 @@
 blueprint:
   name: Reolink Camera Alert (Android, Snapshot + Silence THIS/ALL)
   description: >
-    Android snapshot notification with buttons:
-      • Open Reolink (launch app)
+    Instant Android notification, updated with a snapshot once it is ready,
+    with buttons:
       • Silence THIS (timer)
       • Silence ALL (optional list + this automation).
 
@@ -83,7 +83,9 @@ blueprint:
 
     custom_notification_actions:
       name: Custom actions
-      description: Additional custom actions to run before camera snapshot
+      description: >
+        Additional custom actions to run after the instant notification and
+        before the camera snapshot.
       default: []          # makes it optional
       selector:
         action: {}
@@ -219,7 +221,8 @@ blueprint:
       default: "Security"
       selector: { text: {} }
 
-mode: queued
+# Parallel, so a slow snapshot or a silence timer never delays the next alert
+mode: parallel
 max: 10
 
 triggers:
@@ -299,6 +302,27 @@ variables:
   action_silence_one: "silence-one-{{ this.entity_id }}"
   action_silence_all: "silence-all-{{ this.entity_id }}"
 
+  # Same tag on both sends, so the second replaces the first
+  notification_tag: "{{ this.entity_id }}"
+
+  notification_buttons: >-
+    {% set buttons = [] %}
+    {% if show_silence_this_var %}
+      {% set buttons = buttons + [{
+        'action': action_silence_one,
+        'title': 'Silence ' ~ silence_minutes_var ~ 'm',
+        'icon': 'mdi:bell-sleep-outline'
+      }] %}
+    {% endif %}
+    {% if show_silence_all_var %}
+      {% set buttons = buttons + [{
+        'action': action_silence_all,
+        'title': 'Silence ALL ' ~ silence_minutes_var ~ 'm',
+        'icon': 'mdi:bell-outline'
+      }] %}
+    {% endif %}
+    {{ buttons }}
+
 conditions: []
 
 actions:
@@ -364,15 +388,6 @@ actions:
             value_template: >-
               {{ (disable_hours_list | length == 0)
                  or (now().hour not in disable_hours_list) }}
-          
-          - sequence: !input custom_notification_actions
-
-          # Snapshot (single rolling file)
-          - action: camera.snapshot
-            data:
-              entity_id: !input camera
-              filename: "{{ snap_abs }}"
-          - delay: "00:00:01"
 
           - variables:
               title_final: "{{ custom_title_text | trim }}"
@@ -388,96 +403,53 @@ actions:
                      | replace('{event}', event_text) }}
                 {% endif %}
 
-          # Send to each selected device via its mobile_app notify service
+          # 1. Instant notification, no image
           - repeat:
               for_each: "{{ notify_ids_list }}"
               sequence:
-                - variables:
-                    svc_name: "{{ 'notify.mobile_app_' ~ (device_attr(repeat.item,'name') | slugify) }}"
+                - action: "{{ 'notify.mobile_app_' ~ (device_attr(repeat.item,'name') | slugify) }}"
+                  data:
+                    title: "{{ title_final }}"
+                    message: "{{ msg_final }}"
+                    data:
+                      tag: "{{ notification_tag }}"
+                      channel: "{{ android_channel_var }}"
+                      importance: max
+                      priority: high
+                      ttl: 0
+                      notification_icon: "{{ notification_icon_mdi_var }}"
+                      clickAction: "{{ intent_uri }}"
+                      actions: "{{ notification_buttons }}"
 
-                # Silence THIS + Silence ALL
-                - choose:
-                    - conditions:
-                        - condition: template
-                          value_template: "{{ show_silence_this_var and show_silence_all_var }}"
-                      sequence:
-                        - service: "{{ svc_name }}"
-                          data:
-                            title: "{{ title_final }}"
-                            message: "{{ msg_final }}"
-                            data:
-                              image: "{{ snap_rel }}?v={{ bust }}"
-                              channel: "{{ android_channel_var }}"
-                              importance: max
-                              priority: high
-                              ttl: 0
-                              notification_icon: "{{ notification_icon_mdi_var }}"
-                              clickAction: "{{ intent_uri }}"
-                              actions:
-                                - action: "{{ action_silence_one }}"
-                                  title: "Silence {{ silence_minutes_var }}m"
-                                  icon: mdi:bell-sleep-outline
-                                - action: "{{ action_silence_all }}"
-                                  title: "Silence ALL {{ silence_minutes_var }}m"
-                                  icon: mdi:bell-outline
+          - sequence: !input custom_notification_actions
 
-                    # Silence THIS only
-                    - conditions:
-                        - condition: template
-                          value_template: "{{ show_silence_this_var and not show_silence_all_var }}"
-                      sequence:
-                        - service: "{{ svc_name }}"
-                          data:
-                            title: "{{ title_final }}"
-                            message: "{{ msg_final }}"
-                            data:
-                              image: "{{ snap_rel }}?v={{ bust }}"
-                              channel: "{{ android_channel_var }}"
-                              importance: max
-                              priority: high
-                              ttl: 0
-                              notification_icon: "{{ notification_icon_mdi_var }}"
-                              clickAction: "{{ intent_uri }}"
-                              actions:
-                                - action: "{{ action_silence_one }}"
-                                  title: "Silence {{ silence_minutes_var }}m"
-                                  icon: mdi:bell-sleep-outline
+          # 2. Snapshot (single rolling file)
+          - action: camera.snapshot
+            data:
+              entity_id: !input camera
+              filename: "{{ snap_abs }}"
+          - delay: "00:00:01"
 
-                    # no Silence buttons
-                    - conditions:
-                        - condition: template
-                          value_template: "{{ not show_silence_this_var and not show_silence_all_var }}"
-                      sequence:
-                        - service: "{{ svc_name }}"
-                          data:
-                            title: "{{ title_final }}"
-                            message: "{{ msg_final }}"
-                            data:
-                              image: "{{ snap_rel }}?v={{ bust }}"
-                              channel: "{{ android_channel_var }}"
-                              importance: max
-                              priority: high
-                              ttl: 0
-                              notification_icon: "{{ notification_icon_mdi_var }}"
-                              clickAction: "{{ intent_uri }}"
-                    # silence ALL only
-                    - conditions:
-                        - condition: template
-                          value_template: "{{ not show_silence_this_var and show_silence_all_var }}"
-                      sequence:
-                        - service: "{{ svc_name }}"
-                          data:
-                            title: "{{ title_final }}"
-                            message: "{{ msg_final }}"
-                            data:
-                              image: "{{ snap_rel }}?v={{ bust }}"
-                              channel: "{{ android_channel_var }}"
-                              importance: max
-                              priority: high
-                              ttl: 0
-                              notification_icon: "{{ notification_icon_mdi_var }}"
-                              clickAction: "{{ intent_uri }}"
-                              actions:
-                                - action: "{{ action_silence_all }}"
-                                  title: "Silence ALL {{ silence_minutes_var }}m"
-                                  icon: mdi:bell-outline
+          # Don't bring the alert back if it was silenced in the meantime
+          - condition: template
+            value_template: "{{ is_state(this.entity_id, 'on') }}"
+
+          # 3. Replace the notification, now with the image
+          - repeat:
+              for_each: "{{ notify_ids_list }}"
+              sequence:
+                - action: "{{ 'notify.mobile_app_' ~ (device_attr(repeat.item,'name') | slugify) }}"
+                  data:
+                    title: "{{ title_final }}"
+                    message: "{{ msg_final }}"
+                    data:
+                      tag: "{{ notification_tag }}"
+                      alert_once: true
+                      image: "{{ snap_rel }}?v={{ bust }}"
+                      channel: "{{ android_channel_var }}"
+                      importance: max
+                      priority: high
+                      ttl: 0
+                      notification_icon: "{{ notification_icon_mdi_var }}"
+                      clickAction: "{{ intent_uri }}"
+                      actions: "{{ notification_buttons }}"
