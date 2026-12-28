@@ -1,17 +1,41 @@
+# SPDX-License-Identifier: MIT
+#
+# MIT License
+#
+# Copyright (c) 2026 Your Name
+#
+# Permission is hereby granted, free of charge, to any person obtaining a copy
+# of this software and associated documentation files (the "Software"), to deal
+# in the Software without restriction, including without limitation the rights
+# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+# copies of the Software, and to permit persons to whom the Software is
+# furnished to do so, subject to the following conditions:
+#
+# The above copyright notice and this permission notice shall be included in all
+# copies or substantial portions of the Software.
+#
+# THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+# IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+# FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+# AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+# LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+# OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+# SOFTWARE.
+
 blueprint:
-  name: Reolink Camera Alert (iOS, Proxy Image + Silence THIS/ALL)
+  name: Reolink Camera Alert (Android, Snapshot + Silence THIS/ALL)
   description: >
-    iOS snapshot-style notification using camera proxy (requires FULL https URL)
-    with buttons:
-      • Open URL (optional)
+    Android snapshot notification with buttons:
+      • Open Reolink (launch app)
       • Silence THIS (timer)
       • Silence ALL (optional list + this automation).
 
-    Includes presence filter, quiet hours, cooldown, iOS live view, and iOS sound volume.
+    Body tap opens the exact camera using a Reolink deep link.
+
+    MIT License, (c) 2026 NS086, full text and original code at https://github.com/NS086/HomeAssistantBlueprints
   domain: automation
 
   input:
-    # Triggers
     person_sensor:
       name: Person sensor (binary_sensor)
       selector:
@@ -29,62 +53,73 @@ blueprint:
             domain:
               - binary_sensor
 
-    # Camera
     camera:
       name: Camera entity
       selector:
         entity:
           domain: camera
 
-    # Target devices (iOS devices using mobile_app)
     notify_devices:
-      name: iPhones/iPads to notify (mobile_app)
+      name: Phones to notify (Android / mobile_app)
       selector:
         device:
           integration: mobile_app
           multiple: true
 
-    # --- NEW: Base URL for iOS attachments ---
-    base_url:
-      name: External Base URL (required for iOS attachments)
-      description: >
-        Full URL to your Home Assistant (e.g., https://ha.example.com).
-        Must be reachable from the phone (Wi-Fi & cellular). Nabu Casa URL works.
-      default: ""
-      selector:
-        text:
-
     # Texts
     custom_title:
-      name: Notification title (optional)
+      name: Custom notification title (optional)
+      description: Leave blank for empty title.
       default: ""
       selector: { text: {} }
 
     custom_message:
-      name: Notification text (optional)
+      name: Custom notification text (optional)
       description: >
         Placeholders: {camera_name}, {event}.
         Blank → "Person detected at {camera_name}".
       default: ""
       selector: { text: {} }
 
-    # Optional URL action
-    enable_open_url_button:
-      name: Show "Open URL" button
-      default: false
-      selector: { boolean: {} }
+    custom_notification_actions:
+      name: Custom actions
+      description: Additional custom actions to run before camera snapshot
+      default: []          # makes it optional
+      selector:
+        action: {}
 
-    open_url:
-      name: URL to open
-      default: ""
+    filename_stem:
+      name: Snapshot filename stem (no extension)
+      default: "camera"
       selector: { text: {} }
 
-    open_url_title:
-      name: Open URL button label
-      default: "Open URL"
+    notification_icon_mdi:
+      name: Notification icon (mdi)
+      description: e.g. mdi:cctv
+      default: "mdi:cctv"
+      selector: { icon: {} }
+
+    # Reolink deep-link
+    reolink_uid:
+      name: Reolink UID
       selector: { text: {} }
 
-    # Silence buttons & scope
+    reolink_devname:
+      name: Reolink device name
+      default: "NVR"
+      selector: { text: {} }
+
+    nvr_channel_index:
+      name: NVR channel number (1–32)
+      default: 1
+      selector:
+        number:
+          min: 1
+          max: 32
+          step: 1
+          mode: box
+
+    # Silence buttons
     show_silence_this_button:
       name: Show "Silence this camera" button
       default: true
@@ -107,6 +142,9 @@ blueprint:
 
     automations_to_silence:
       name: Other automations to silence (optional)
+      description: >
+        If "Silence ALL" is enabled, these automations (plus this one) will be
+        turned off then re-enabled after the delay.
       default: []
       selector:
         entity:
@@ -134,6 +172,7 @@ blueprint:
 
     disable_hours:
       name: Quiet hours (0–23, optional)
+      description: Suppress notifications during selected hours.
       default: []
       selector:
         select:
@@ -166,6 +205,7 @@ blueprint:
 
     cooldown_seconds:
       name: Cooldown (seconds, optional)
+      description: Minimum time between alerts from this automation.
       default: 0
       selector:
         number:
@@ -173,49 +213,10 @@ blueprint:
           max: 86400
           mode: box
 
-    # iOS specifics
-    ios_live_view_entity:
-      name: iOS Live View entity (optional)
-      description: Attach live view from this entity in iOS notifications.
-      default: ""
-      selector:
-        entity:
-          multiple: false
-          filter:
-            domain:
-              - camera
-
-    ios_sound_name:
-      name: iOS Sound name
-      description: Use "default" for default sound, or "none" for no sound.
-      default: "default"
-      selector:
-        select:
-          options:
-            - default
-            - none
-          custom_value: true
-
-    ios_sound_volume:
-      name: iOS Sound volume (0–100)
-      default: 100
-      selector:
-        number:
-          min: 0
-          max: 100
-          step: 1
-          mode: slider
-
-    ios_critical:
-      name: iOS Critical alert (bypass mute/DND)
-      default: false
-      selector:
-        boolean: {}
-
-    # (Optional) also save a rolling snapshot on disk (not required for iOS)
-    filename_stem:
-      name: Snapshot filename stem (no extension)
-      default: "camera"
+    # Android channel name (importance is forced to max in data)
+    android_channel:
+      name: Android notification channel name
+      default: "Security"
       selector: { text: {} }
 
 mode: queued
@@ -227,6 +228,7 @@ triggers:
     entity_id: !input person_sensor
     to: "on"
 
+  # Works even if list is empty
   - id: extra
     platform: template
     value_template: >-
@@ -237,7 +239,7 @@ triggers:
         {{ (ents | selectattr('state','eq','on') | list | length) > 0 }}
       {% endif %}
 
-  # Mobile actions (unique per automation instance)
+  # Mobile notification actions – unique per automation instance
   - id: silence_one
     platform: event
     event_type: mobile_app_notification_action
@@ -263,18 +265,13 @@ variables:
   custom_title_text: !input custom_title
   custom_message_text: !input custom_message
 
-  # Build FULL iOS attachment URL: <base_url>/api/camera_proxy/<entity_id>?token=...
-  base_url_input: !input base_url
-  camera_proxy_path: >-
-    {{ '/api/camera_proxy/' ~ camera_entity
-       ~ (('?token=' ~ state_attr(camera_entity,'access_token')) if state_attr(camera_entity,'access_token') else '') }}
-  camera_proxy_full: >-
-    {{ (base_url_input | trim).rstrip('/') ~ camera_proxy_path }}
-
-  # Optional rolling snapshot (kept for parity; not required for iOS)
   filename_stem_var: !input filename_stem
   snap_abs: "{{ '/media/reolink/' ~ filename_stem_var ~ '_latest.jpg' }}"
+  snap_rel: "{{ '/media/local/reolink/' ~ filename_stem_var ~ '_latest.jpg' }}"
   bust: "{{ (now() | as_timestamp) | int }}"
+
+  notification_icon_mdi_var: !input notification_icon_mdi
+  android_channel_var: !input android_channel
 
   show_silence_this_var: !input show_silence_this_button
   show_silence_all_var: !input show_silence_all_button
@@ -289,15 +286,14 @@ variables:
 
   cooldown_seconds_var: !input cooldown_seconds
 
-  enable_open_url_button_var: !input enable_open_url_button
-  open_url_text: !input open_url
-  open_url_title_text: !input open_url_title
-
-  ios_live_view_entity: !input ios_live_view_entity
-  ios_sound_name_var: !input ios_sound_name
-  ios_sound_volume_var: !input ios_sound_volume
-  ios_sound_volume_float: "{{ (ios_sound_volume_var | int(100)) / 100 }}"
-  ios_critical_var: !input ios_critical
+  # Reolink deep link (exact camera) and app URI (open app)
+  reolink_uid: !input reolink_uid
+  reolink_devname: !input reolink_devname
+  nvr_channel_index_var: !input nvr_channel_index
+  channel_mask: "{{ (2 ** (nvr_channel_index_var | int - 1)) | int }}"
+  intent_timestamp: "{{ (now().timestamp()) | int }}"
+  intent_uri: >-
+    intent:#Intent;launchFlags=0x14000000;component=com.mcu.reolink/com.android.bc.login.WelcomeActivity;S.UID={{ reolink_uid }};S.ALMTIME={{ intent_timestamp }};S.ALMNAME=Detection;S.DEVNAME={{ reolink_devname }};S.ALMTYPE=PEOPLE;S.ALMCHN={{ channel_mask }};S.pushVersion=v2;end
 
   # Unique action ids
   action_silence_one: "silence-one-{{ this.entity_id }}"
@@ -330,7 +326,7 @@ actions:
         sequence:
           - variables:
               all_list: >-
-                {{ ([this.entity_id] + (autos_all_list if autos_all_list is iterable else [])) | unique }}
+                {{ ([this.entity_id] + (autos_all_list if autos_all_list is iterable else [])) | unique | list }}
           - action: automation.turn_off
             target:
               entity_id: "{{ all_list }}"
@@ -368,8 +364,10 @@ actions:
             value_template: >-
               {{ (disable_hours_list | length == 0)
                  or (now().hour not in disable_hours_list) }}
+          
+          - sequence: !input custom_notification_actions
 
-          # (Optional) also save a rolling snapshot file
+          # Snapshot (single rolling file)
           - action: camera.snapshot
             data:
               entity_id: !input camera
@@ -389,40 +387,36 @@ actions:
                      | replace('{camera_name}', cam_name)
                      | replace('{event}', event_text) }}
                 {% endif %}
-              url_on: "{{ enable_open_url_button_var and (open_url_text | trim) != '' }}"
 
-          # Send to each selected iOS device via its mobile_app notify service
+          # Send to each selected device via its mobile_app notify service
           - repeat:
               for_each: "{{ notify_ids_list }}"
               sequence:
                 - variables:
                     svc_name: "{{ 'notify.mobile_app_' ~ (device_attr(repeat.item,'name') | slugify) }}"
 
-                # URL ON + Silence THIS + Silence ALL
+                # Silence THIS + Silence ALL
                 - choose:
                     - conditions:
                         - condition: template
-                          value_template: "{{ url_on and show_silence_this_var and show_silence_all_var }}"
+                          value_template: "{{ show_silence_this_var and show_silence_all_var }}"
                       sequence:
                         - service: "{{ svc_name }}"
                           data:
                             title: "{{ title_final }}"
                             message: "{{ msg_final }}"
                             data:
-                              attachment:
-                                url: "{{ camera_proxy_full }}"
-                                content-type: jpeg
-                              url: "{{ open_url_text }}"
-                              push:
-                                sound:
-                                  name: "{{ ios_sound_name_var }}"
-                                  volume: "{{ 0 if ios_sound_name_var == 'none' else ios_sound_volume_float }}"
-                                  critical: "{{ 1 if ios_critical_var else 0 }}"
-                              entity_id: "{{ ios_live_view_entity if ios_live_view_entity|trim != '' else none }}"
+                              image: "{{ snap_rel }}?v={{ bust }}"
+                              channel: "{{ android_channel_var }}"
+                              importance: max
+                              priority: high
+                              ttl: 0
+                              notification_icon: "{{ notification_icon_mdi_var }}"
+                              clickAction: "{{ intent_uri }}"
                               actions:
                                 - action: URI
-                                  title: "{{ open_url_title_text }}"
-                                  uri: "{{ open_url_text }}"
+                                  title: Open Reolink
+                                  uri: "{{ reolink_app_uri }}"
                                 - action: "{{ action_silence_one }}"
                                   title: "Silence {{ silence_minutes_var }}m"
                                   icon: mdi:bell-sleep-outline
@@ -430,123 +424,63 @@ actions:
                                   title: "Silence ALL {{ silence_minutes_var }}m"
                                   icon: mdi:bell-outline
 
-                    # URL ON + Silence THIS only
+                    # Silence THIS only
                     - conditions:
                         - condition: template
-                          value_template: "{{ url_on and show_silence_this_var and not show_silence_all_var }}"
+                          value_template: "{{ show_silence_this_var and not show_silence_all_var }}"
                       sequence:
                         - service: "{{ svc_name }}"
                           data:
                             title: "{{ title_final }}"
                             message: "{{ msg_final }}"
                             data:
-                              attachment:
-                                url: "{{ camera_proxy_full }}"
-                                content-type: jpeg
-                              url: "{{ open_url_text }}"
-                              push:
-                                sound:
-                                  name: "{{ ios_sound_name_var }}"
-                                  volume: "{{ 0 if ios_sound_name_var == 'none' else ios_sound_volume_float }}"
-                                  critical: "{{ 1 if ios_critical_var else 0 }}"
-                              entity_id: "{{ ios_live_view_entity if ios_live_view_entity|trim != '' else none }}"
-                              actions:
-                                - action: URI
-                                  title: "{{ open_url_title_text }}"
-                                  uri: "{{ open_url_text }}"
-                                - action: "{{ action_silence_one }}"
-                                  title: "Silence {{ silence_minutes_var }}m"
-                                  icon: mdi:bell-sleep-outline
-
-                    # URL ON + no Silence buttons
-                    - conditions:
-                        - condition: template
-                          value_template: "{{ url_on and not show_silence_this_var and not show_silence_all_var }}"
-                      sequence:
-                        - service: "{{ svc_name }}"
-                          data:
-                            title: "{{ title_final }}"
-                            message: "{{ msg_final }}"
-                            data:
-                              attachment:
-                                url: "{{ camera_proxy_full }}"
-                                content-type: jpeg
-                              url: "{{ open_url_text }}"
-                              push:
-                                sound:
-                                  name: "{{ ios_sound_name_var }}"
-                                  volume: "{{ 0 if ios_sound_name_var == 'none' else ios_sound_volume_float }}"
-                                  critical: "{{ 1 if ios_critical_var else 0 }}"
-                              entity_id: "{{ ios_live_view_entity if ios_live_view_entity|trim != '' else none }}"
-
-                    # URL OFF + Silence THIS + ALL
-                    - conditions:
-                        - condition: template
-                          value_template: "{{ (not url_on) and show_silence_this_var and show_silence_all_var }}"
-                      sequence:
-                        - service: "{{ svc_name }}"
-                          data:
-                            title: "{{ title_final }}"
-                            message: "{{ msg_final }}"
-                            data:
-                              attachment:
-                                url: "{{ camera_proxy_full }}"
-                                content-type: jpeg
-                              push:
-                                sound:
-                                  name: "{{ ios_sound_name_var }}"
-                                  volume: "{{ 0 if ios_sound_name_var == 'none' else ios_sound_volume_float }}"
-                                  critical: "{{ 1 if ios_critical_var else 0 }}"
-                              entity_id: "{{ ios_live_view_entity if ios_live_view_entity|trim != '' else none }}"
+                              image: "{{ snap_rel }}?v={{ bust }}"
+                              channel: "{{ android_channel_var }}"
+                              importance: max
+                              priority: high
+                              ttl: 0
+                              notification_icon: "{{ notification_icon_mdi_var }}"
+                              clickAction: "{{ intent_uri }}"
                               actions:
                                 - action: "{{ action_silence_one }}"
                                   title: "Silence {{ silence_minutes_var }}m"
                                   icon: mdi:bell-sleep-outline
+
+                    # no Silence buttons
+                    - conditions:
+                        - condition: template
+                          value_template: "{{ not show_silence_this_var and not show_silence_all_var }}"
+                      sequence:
+                        - service: "{{ svc_name }}"
+                          data:
+                            title: "{{ title_final }}"
+                            message: "{{ msg_final }}"
+                            data:
+                              image: "{{ snap_rel }}?v={{ bust }}"
+                              channel: "{{ android_channel_var }}"
+                              importance: max
+                              priority: high
+                              ttl: 0
+                              notification_icon: "{{ notification_icon_mdi_var }}"
+                              clickAction: "{{ intent_uri }}"
+                    # silence ALL only
+                    - conditions:
+                        - condition: template
+                          value_template: "{{ not show_silence_this_var and show_silence_all_var }}"
+                      sequence:
+                        - service: "{{ svc_name }}"
+                          data:
+                            title: "{{ title_final }}"
+                            message: "{{ msg_final }}"
+                            data:
+                              image: "{{ snap_rel }}?v={{ bust }}"
+                              channel: "{{ android_channel_var }}"
+                              importance: max
+                              priority: high
+                              ttl: 0
+                              notification_icon: "{{ notification_icon_mdi_var }}"
+                              clickAction: "{{ intent_uri }}"
+                              actions:
                                 - action: "{{ action_silence_all }}"
                                   title: "Silence ALL {{ silence_minutes_var }}m"
                                   icon: mdi:bell-outline
-
-                    # URL OFF + Silence THIS only
-                    - conditions:
-                        - condition: template
-                          value_template: "{{ (not url_on) and show_silence_this_var and not show_silence_all_var }}"
-                      sequence:
-                        - service: "{{ svc_name }}"
-                          data:
-                            title: "{{ title_final }}"
-                            message: "{{ msg_final }}"
-                            data:
-                              attachment:
-                                url: "{{ camera_proxy_full }}"
-                                content-type: jpeg
-                              push:
-                                sound:
-                                  name: "{{ ios_sound_name_var }}"
-                                  volume: "{{ 0 if ios_sound_name_var == 'none' else ios_sound_volume_float }}"
-                                  critical: "{{ 1 if ios_critical_var else 0 }}"
-                              entity_id: "{{ ios_live_view_entity if ios_live_view_entity|trim != '' else none }}"
-                              actions:
-                                - action: "{{ action_silence_one }}"
-                                  title: "Silence {{ silence_minutes_var }}m"
-                                  icon: mdi:bell-sleep-outline
-
-                    # URL OFF + no Silence buttons
-                    - conditions:
-                        - condition: template
-                          value_template: "{{ (not url_on) and not show_silence_this_var and not show_silence_all_var }}"
-                      sequence:
-                        - service: "{{ svc_name }}"
-                          data:
-                            title: "{{ title_final }}"
-                            message: "{{ msg_final }}"
-                            data:
-                              attachment:
-                                url: "{{ camera_proxy_full }}"
-                                content-type: jpeg
-                              push:
-                                sound:
-                                  name: "{{ ios_sound_name_var }}"
-                                  volume: "{{ 0 if ios_sound_name_var == 'none' else ios_sound_volume_float }}"
-                                  critical: "{{ 1 if ios_critical_var else 0 }}"
-                              entity_id: "{{ ios_live_view_entity if ios_live_view_entity|trim != '' else none }}"
-    default: []
