@@ -414,9 +414,6 @@ actions:
                               notification_icon: "{{ notification_icon_mdi_var }}"
                               clickAction: "{{ intent_uri }}"
                               actions:
-                                - action: URI
-                                  title: Open Reolink
-                                  uri: "{{ reolink_app_uri }}"
                                 - action: "{{ action_silence_one }}"
                                   title: "Silence {{ silence_minutes_var }}m"
                                   icon: mdi:bell-sleep-outline
